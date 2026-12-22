@@ -76,65 +76,59 @@ namespace formhandler.well_fair.nl.Controllers
         public async Task<IActionResult> FormData(string formname, string token, [FromBody] object data)
         {
 
-             //DataSet ds2 = new DataSet("PostFormDataResult");
-            int retries = 5;
-            string msg = "";
-
-            while (retries > 0)
+            // Only opening the connection is retried: until then nothing has been stored.
+            // The stored procedure runs at most once, so a form is never saved twice.
+            using SqlConnection con = new SqlConnection(_connectionString);
+            const int attempts = 5;
+            for (int attempt = 1; ; attempt++)
             {
-                //ds2 = new DataSet("PostFormDataResult");
                 try
                 {
-                    using (SqlConnection con = new SqlConnection(_connectionString))
-                    {
-                        SqlCommand cmd = new SqlCommand("spSubmitFormDataV2", con);
-                        cmd.CommandType = CommandType.StoredProcedure;
-                        cmd.Parameters.AddWithValue("name", formname);
-                        cmd.Parameters.AddWithValue("data", data.ToString());
-                        cmd.Parameters.AddWithValue("token", token);
-
-                        SqlParameter resultParameter = new SqlParameter("result", SqlDbType.NVarChar, -1);
-                        resultParameter.Direction = ParameterDirection.Output;
-                        cmd.Parameters.Add(resultParameter );
-
-                        SqlParameter okParameter = new SqlParameter("ok", SqlDbType.Bit );
-                        okParameter.Direction = ParameterDirection.Output;
-                        cmd.Parameters.Add(okParameter);
-
-                        await con.OpenAsync();
-                        await cmd.ExecuteScalarAsync();
-                        await con.CloseAsync();
-
-                        //DataSet ds = new DataSet();
-                        //con.Open();
-                        //da.Fill(ds, "PostFormDataResult");
-                        //con.Close();
-                        //ds.DataSetName = "FormData";
-                        //ds.DataSetName = "Data";
-
-                        //ds2.Tables.Add(ds.Tables[0].Copy());
-
-                        msg = "";
-                        retries = 0;
-
-
-                        string fresult = Helpers.FormatJson(resultParameter.Value.ToString());
-                        return Ok(fresult);
-
-                        //return ds2;
-                    }
+                    await con.OpenAsync();
+                    break;
                 }
                 catch (Exception ex)
                 {
-                    msg = ex.Message;
+                    if (attempt >= attempts) return BadRequest(ex.Message);
+                    await Task.Delay(50 * attempt);
                 }
-                retries--;
-                System.Threading.Thread.Sleep(50);
             }
 
-            if (msg == "") msg = "Time out";
-            return BadRequest(msg);
-            //return ResultDataSet("Result", "FAIL", msg);
+            string? result;
+            try
+            {
+                using SqlCommand cmd = new SqlCommand("spSubmitFormDataV2", con);
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.AddWithValue("name", formname);
+                cmd.Parameters.AddWithValue("data", data.ToString());
+                cmd.Parameters.AddWithValue("token", token);
+
+                SqlParameter resultParameter = new SqlParameter("result", SqlDbType.NVarChar, -1);
+                resultParameter.Direction = ParameterDirection.Output;
+                cmd.Parameters.Add(resultParameter);
+
+                SqlParameter okParameter = new SqlParameter("ok", SqlDbType.Bit);
+                okParameter.Direction = ParameterDirection.Output;
+                cmd.Parameters.Add(okParameter);
+
+                await cmd.ExecuteNonQueryAsync();
+                result = resultParameter.Value as string;
+            }
+            catch (Exception ex)
+            {
+                // Not retried: the procedure may already have stored the form.
+                return BadRequest(ex.Message);
+            }
+
+            // Formatting happens after storing; if the result is not valid JSON, return it as is.
+            try
+            {
+                return Ok(Helpers.FormatJson(result ?? ""));
+            }
+            catch (JsonException)
+            {
+                return Ok(result);
+            }
         }
 
         //private DataSet ResultDataSet(string datatablename, string resultcode = "OK", string message = "")
