@@ -57,8 +57,15 @@ namespace formhandler.well_fair.nl.Controllers
                             stringresult += System.String.Format("{0}", reader[0]);
                         }
                     }
-                    string indented = Helpers.FormatJson(stringresult);
-                    return Ok(indented);
+                    // The token must not leave the server: drop it from every result row.
+                    var rows = Newtonsoft.Json.Linq.JToken.Parse(string.IsNullOrWhiteSpace(stringresult) ? "[]" : stringresult);
+                    IEnumerable<Newtonsoft.Json.Linq.JToken> list = rows is Newtonsoft.Json.Linq.JArray a ? a : new[] { rows };
+                    foreach (var row in list)
+                    {
+                        if (row is Newtonsoft.Json.Linq.JObject o)
+                            o.Property("Token", StringComparison.OrdinalIgnoreCase)?.Remove();
+                    }
+                    return Ok(rows.ToString(Newtonsoft.Json.Formatting.Indented));
                     }
                  
             }
