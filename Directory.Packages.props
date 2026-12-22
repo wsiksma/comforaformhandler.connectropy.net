@@ -1,0 +1,6 @@
+<Project>
+  <!-- Stops MSBuild from picking up ..\Directory.Packages.props. Package versions stay in the .csproj. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>
