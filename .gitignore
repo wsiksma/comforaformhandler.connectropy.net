@@ -490,6 +490,4 @@ $RECYCLE.BIN/
 appsettings.*.secrets.json
 *.secrets.json
 
-# Runtime state: which forms send the token in the body
-formhandler.token-in-body.json
 

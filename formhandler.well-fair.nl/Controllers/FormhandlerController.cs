@@ -22,13 +22,13 @@ namespace formhandler.well_fair.nl.Controllers
 
 
         string _connectionString = "";
-        private readonly FormTokenSwitch _tokenSwitch;
+        private readonly IConfiguration _configuration;
         private readonly ILogger<FormhandlerController> _log;
 
-        public FormhandlerController(IConfiguration configuration, FormTokenSwitch tokenSwitch, ILogger<FormhandlerController> log)
+        public FormhandlerController(IConfiguration configuration, ILogger<FormhandlerController> log)
         {
             _connectionString = configuration.GetConnectionString("MainConnection") ?? "";
-            _tokenSwitch = tokenSwitch;
+            _configuration = configuration;
             _log = log;
         }
         [HttpGet]
@@ -102,18 +102,17 @@ namespace formhandler.well_fair.nl.Controllers
                 }
             }
 
-            bool tokenInBody = token is not null;
-            if (!tokenInBody && urlToken is not null)
+            if (token is null && urlToken is not null)
             {
-                // Old way: token in the URL. Only accepted until this form has posted a token in the body once.
-                if (_tokenSwitch.IsSwitched(formname))
-                {
-                    _log.LogWarning("Form {Form}: token in URL ignored, this form must send the token in the body", formname);
-                }
-                else
+                // Old way: token in the URL. Accepted only while "AcceptTokenInUrl" is true in the config.
+                if (_configuration.GetValue("AcceptTokenInUrl", true))
                 {
                     _log.LogWarning("Form {Form}: token sent in the URL (deprecated), send it in the posted body instead", formname);
                     token = urlToken;
+                }
+                else
+                {
+                    _log.LogWarning("Form {Form}: token in URL ignored (AcceptTokenInUrl is false)", formname);
                 }
             }
             if (token is null)
@@ -158,12 +157,6 @@ namespace formhandler.well_fair.nl.Controllers
 
                 await cmd.ExecuteNonQueryAsync();
                 result = resultParameter.Value as string;
-
-                // Switch this form to "token in body only" once the database has accepted a body token.
-                if (tokenInBody && okParameter.Value is bool ok && ok)
-                {
-                    _tokenSwitch.MarkSwitched(formname);
-                }
             }
             catch (Exception ex)
             {
