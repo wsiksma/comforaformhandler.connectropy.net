@@ -6,9 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- Microsoft.Data.SqlClient does not support invariant globalization mode -->
     <InvariantGlobalization>false</InvariantGlobalization>
-    <RootNamespace>formhandler.well_fair.nl</RootNamespace>
-    <UserSecretsId>216f62e3-e1be-4510-a5cc-752282a863e2</UserSecretsId>
-  </PropertyGroup>
+    <RootNamespace>formhandler.well_fair.nl</RootNamespace>  </PropertyGroup>
 
   <ItemGroup>
     <Compile Remove="Controllers\WeatherForecastController.cs" />
