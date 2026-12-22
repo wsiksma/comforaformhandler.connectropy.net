@@ -21,11 +21,15 @@ namespace formhandler.well_fair.nl.Controllers
     {
 
 
-        string _connectionString = ""; 
+        string _connectionString = "";
+        private readonly FormTokenSwitch _tokenSwitch;
+        private readonly ILogger<FormhandlerController> _log;
 
-        public FormhandlerController(IConfiguration configuration)
+        public FormhandlerController(IConfiguration configuration, FormTokenSwitch tokenSwitch, ILogger<FormhandlerController> log)
         {
-            _connectionString = configuration.GetConnectionString("MainConnection");
+            _connectionString = configuration.GetConnectionString("MainConnection") ?? "";
+            _tokenSwitch = tokenSwitch;
+            _log = log;
         }
         [HttpGet]
         [Route("recentresults")]
@@ -80,8 +84,42 @@ namespace formhandler.well_fair.nl.Controllers
 
     [HttpPost]
     [Route("postform/{formname}")]
-        public async Task<IActionResult> FormData(string formname, string token, [FromBody] object data)
+        public async Task<IActionResult> FormData(string formname, [FromQuery(Name = "token")] string? urlToken, [FromBody] System.Text.Json.JsonElement data)
         {
+            // Token in the posted body ({"token": "...", ...}) is the new way. It is taken out of the
+            // data before storing, so it never ends up in the stored form data.
+            string? token = null;
+            string formData = data.GetRawText();
+            if (data.ValueKind == System.Text.Json.JsonValueKind.Object
+                && System.Text.Json.Nodes.JsonNode.Parse(formData) is System.Text.Json.Nodes.JsonObject body)
+            {
+                var key = body.Select(p => p.Key).FirstOrDefault(k => string.Equals(k, "token", StringComparison.OrdinalIgnoreCase));
+                if (key is not null)
+                {
+                    token = body[key]?.GetValueKind() == System.Text.Json.JsonValueKind.String ? body[key]!.GetValue<string>() : body[key]?.ToJsonString();
+                    body.Remove(key);
+                    formData = body.ToJsonString();
+                }
+            }
+
+            bool tokenInBody = token is not null;
+            if (!tokenInBody && urlToken is not null)
+            {
+                // Old way: token in the URL. Only accepted until this form has posted a token in the body once.
+                if (_tokenSwitch.IsSwitched(formname))
+                {
+                    _log.LogWarning("Form {Form}: token in URL ignored, this form must send the token in the body", formname);
+                }
+                else
+                {
+                    _log.LogWarning("Form {Form}: token sent in the URL (deprecated), send it in the posted body instead", formname);
+                    token = urlToken;
+                }
+            }
+            if (token is null)
+            {
+                return BadRequest("Token missing: send it in the posted body as \"token\"");
+            }
 
             // Only opening the connection is retried: until then nothing has been stored.
             // The stored procedure runs at most once, so a form is never saved twice.
@@ -107,7 +145,7 @@ namespace formhandler.well_fair.nl.Controllers
                 using SqlCommand cmd = new SqlCommand("spSubmitFormDataV2", con);
                 cmd.CommandType = CommandType.StoredProcedure;
                 cmd.Parameters.AddWithValue("name", formname);
-                cmd.Parameters.AddWithValue("data", data.ToString());
+                cmd.Parameters.AddWithValue("data", formData);
                 cmd.Parameters.AddWithValue("token", token);
 
                 SqlParameter resultParameter = new SqlParameter("result", SqlDbType.NVarChar, -1);
@@ -120,6 +158,12 @@ namespace formhandler.well_fair.nl.Controllers
 
                 await cmd.ExecuteNonQueryAsync();
                 result = resultParameter.Value as string;
+
+                // Switch this form to "token in body only" once the database has accepted a body token.
+                if (tokenInBody && okParameter.Value is bool ok && ok)
+                {
+                    _tokenSwitch.MarkSwitched(formname);
+                }
             }
             catch (Exception ex)
             {

@@ -9,6 +9,11 @@ builder.Configuration.AddJsonFile(secretsFile, optional: true, reloadOnChange: f
 // Add services to the container.
 
 builder.Services.AddControllers();
+
+// Per form: has the caller moved the token from the URL into the posted body? Stored next to the secrets file.
+var tokenSwitchFile = Path.Combine(Path.GetDirectoryName(secretsFile)!, "formhandler.token-in-body.json");
+builder.Services.AddSingleton(sp => new formhandler.well_fair.nl.FormTokenSwitch(
+    tokenSwitchFile, sp.GetRequiredService<ILogger<formhandler.well_fair.nl.FormTokenSwitch>>()));
 #if DEBUG
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();
